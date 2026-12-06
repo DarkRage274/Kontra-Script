@@ -1,4 +1,4 @@
--- Kontra Hub v5.0 (FULL RAGE EDITION)
+-- Kontra Hub v7.0 (RAGE + SILENT AIM + KLAVYE AYARLI MENÜ)
 -- Menü Aç/Kapa: Enum.KeyCode.Delete
 
 local Players = game:GetService("Players")
@@ -13,22 +13,35 @@ while not LocalPlayer do
 	task.wait(0.1)
 end
 
+local Mouse = LocalPlayer:GetMouse()
+
 local function getActiveCamera()
 	return Workspace.CurrentCamera
 end
 
-getgenv().KontraHubV5RageConfig = {
+getgenv().KontraHubV7RageConfig = getgenv().KontraHubV7RageConfig or {
 	MenuOpen = true,
 	TeamCheck = true,
 	Aimbot = {
-		Enabled = true,
+		Enabled = false, -- Hard-Lock Aimbot (isteğe bağlı açılır)
 		HoldRMB = false,
 		WallCheck = false,
-		AutoFire = true,
-		Smoothness = 1.0, -- Anında Hard-Lock
-		FOV = 1000, -- Tam Ekran Tarama
+		AutoFire = false,
+		Prediction = true,
+		PredictionFactor = 0.135,
+		Smoothness = 1.0,
+		FOV = 1200,
 		ShowFOV = false,
 		TargetPart = "Head"
+	},
+	SilentAim = {
+		Enabled = true,
+		WallCheck = false,
+		Prediction = true,
+		PredictionFactor = 0.135,
+		HitChance = 1.0, -- 1.0 = 100%
+		FOV = 1200,
+		ShowFOV = true
 	},
 	ESP = {
 		Enabled = true,
@@ -46,15 +59,19 @@ getgenv().KontraHubV5RageConfig = {
 	NoRecoil = {
 		Enabled = true,
 		Strength = 1.0,
-		PullDown = 4.5
+		PullDown = 5.0
 	},
 	RageMisc = {
 		Spinbot = false,
-		SpinSpeed = 45
+		SpinSpeed = 55,
+		SpeedHack = false,
+		SpeedBoost = 28
 	}
 }
 
-local Config = getgenv().KontraHubV5RageConfig
+local Config = getgenv().KontraHubV7RageConfig
+Config.MenuOpen = true
+Config.Aimbot.TargetPart = "Head"
 
 -- ==========================================
 -- KARAKTER & TAKIM TESPİTİ
@@ -142,11 +159,186 @@ local function isEnemyForEsp(player)
 end
 
 -- ==========================================
--- RAGE ARAYÜZÜ (KIRMIZI / SİYAH TEMA)
+-- HEDEF KAFA & TAHMİN FONKSİYONLARI
+-- ==========================================
+local function getHumanoid(character)
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function isAlive(character)
+	local hum = getHumanoid(character)
+	return hum and hum.Health > 0
+end
+
+local function getHeadPart(character)
+	if not character then return nil end
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head
+	end
+	return nil
+end
+
+local function getPredictedPosition(headPart, usePred, factor)
+	if not headPart then return nil end
+	local pos = headPart.Position
+	if usePred then
+		local vel = headPart.AssemblyLinearVelocity or Vector3.zero
+		pos = pos + (vel * factor)
+	end
+	return pos
+end
+
+local function hasLineOfSight(targetPos, targetCharacter, checkEnabled)
+	if not checkEnabled then
+		return true
+	end
+	local cam = getActiveCamera()
+	if not cam or not targetPos then
+		return false
+	end
+
+	local origin = cam.CFrame.Position
+	local direction = targetPos - origin
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local filter = {}
+	local myChar = findCharacterForPlayer(LocalPlayer)
+	if myChar then table.insert(filter, myChar) end
+	params.FilterDescendantsInstances = filter
+
+	local res = Workspace:Raycast(origin, direction, params)
+	if not res then return true end
+	if targetCharacter and res.Instance:IsDescendantOf(targetCharacter) then
+		return true
+	end
+	return false
+end
+
+local function getBestHeadTarget(fovRadius, wallCheck, usePred, predFactor)
+	local cam = getActiveCamera()
+	if not cam then return nil, nil end
+
+	local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+	local bestHead = nil
+	local bestPos = nil
+	local bestScore = math.huge
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isEnemyForAim(plr) then
+			local char = findCharacterForPlayer(plr)
+			if isAlive(char) then
+				local head = getHeadPart(char)
+				if head then
+					local aimPos = getPredictedPosition(head, usePred, predFactor)
+					if aimPos and hasLineOfSight(aimPos, char, wallCheck) then
+						local screenPos, onScreen = cam:WorldToViewportPoint(aimPos)
+						local worldDist = (cam.CFrame.Position - aimPos).Magnitude
+
+						if fovRadius >= 900 then
+							if worldDist < bestScore then
+								bestScore = worldDist
+								bestHead = head
+								bestPos = aimPos
+							end
+						elseif onScreen and screenPos.Z > 0 then
+							local fovDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+							if fovDist <= fovRadius and fovDist < bestScore then
+								bestScore = fovDist
+								bestHead = head
+								bestPos = aimPos
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestHead, bestPos
+end
+
+local activeSilentHead = nil
+local activeSilentPos = nil
+
+local function refreshSilentTarget()
+	if not Config.SilentAim.Enabled then
+		activeSilentHead = nil
+		activeSilentPos = nil
+		return
+	end
+
+	if math.random() > math.clamp(Config.SilentAim.HitChance, 0, 1) then
+		activeSilentHead = nil
+		activeSilentPos = nil
+		return
+	end
+
+	local head, pos = getBestHeadTarget(
+		Config.SilentAim.FOV,
+		Config.SilentAim.WallCheck,
+		Config.SilentAim.Prediction,
+		Config.SilentAim.PredictionFactor
+	)
+	activeSilentHead = head
+	activeSilentPos = pos
+end
+
+-- ==========================================
+-- SILENT AIM HOOK (RAYCAST / MOUSE)
+-- ==========================================
+if not getgenv().KontraV7SilentHooked and typeof(hookmetamethod) == "function" then
+	getgenv().KontraV7SilentHooked = true
+
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+		local method = getnamecallmethod()
+		local args = { ... }
+
+		if not checkcaller() and Config.SilentAim.Enabled and activeSilentHead and activeSilentPos then
+			if self == Workspace and (method == "Raycast" or method == "raycast") and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+				local origin = args[1]
+				local mag = args[2].Magnitude
+				args[2] = (activeSilentPos - origin).Unit * (mag > 0 and mag or 1000)
+				return oldNamecall(self, unpack(args))
+			elseif self == Workspace and (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList") and typeof(args[1]) == "Ray" then
+				local oldRay = args[1]
+				local mag = oldRay.Direction.Magnitude
+				args[1] = Ray.new(oldRay.Origin, (activeSilentPos - oldRay.Origin).Unit * (mag > 0 and mag or 1000))
+				return oldNamecall(self, unpack(args))
+			end
+		end
+
+		return oldNamecall(self, ...)
+	end)
+
+	local oldIndex
+	oldIndex = hookmetamethod(game, "__index", function(self, key)
+		if not checkcaller() and Config.SilentAim.Enabled and activeSilentHead and activeSilentPos and self == Mouse then
+			if key == "Hit" then
+				return CFrame.new(activeSilentPos)
+			elseif key == "Target" then
+				return activeSilentHead
+			elseif key == "UnitRay" then
+				local cam = getActiveCamera()
+				if cam then
+					return Ray.new(cam.CFrame.Position, (activeSilentPos - cam.CFrame.Position).Unit)
+				end
+			end
+		end
+		return oldIndex(self, key)
+	end)
+end
+
+-- ==========================================
+-- GELİŞMİŞ RAGE ARAYÜZÜ (KLAVYE GİRİŞLİ)
 -- ==========================================
 local hubNames = {
 	KontraHubV41UI = true,
 	KontraHubV5RageUI = true,
+	KontraHubV6RageUI = true,
+	KontraHubV7RageUI = true,
 	KontraUniversalHubUI = true,
 	KontraCBHubUI = true,
 	UniversalHubUI = true,
@@ -179,7 +371,7 @@ end
 
 local function buildHubGui(targetParent)
 	local ScreenGui = Instance.new("ScreenGui")
-	ScreenGui.Name = "KontraHubV5RageUI"
+	ScreenGui.Name = "KontraHubV7RageUI"
 	ScreenGui.ResetOnSpawn = false
 	ScreenGui.IgnoreGuiInset = true
 	ScreenGui.DisplayOrder = 999999
@@ -187,9 +379,9 @@ local function buildHubGui(targetParent)
 
 	local MainFrame = Instance.new("Frame")
 	MainFrame.Name = "MainFrame"
-	MainFrame.Size = UDim2.new(0, 470, 0, 420)
-	MainFrame.Position = UDim2.new(0.5, -235, 0.5, -210)
-	MainFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 14)
+	MainFrame.Size = UDim2.new(0, 505, 0, 455)
+	MainFrame.Position = UDim2.new(0.5, -252, 0.5, -227)
+	MainFrame.BackgroundColor3 = Color3.fromRGB(13, 11, 16)
 	MainFrame.BorderSizePixel = 0
 	MainFrame.Active = true
 	MainFrame.Draggable = true
@@ -202,13 +394,13 @@ local function buildHubGui(targetParent)
 	mainCorner.Parent = MainFrame
 
 	local mainStroke = Instance.new("UIStroke")
-	mainStroke.Color = Color3.fromRGB(220, 38, 38)
+	mainStroke.Color = Color3.fromRGB(225, 45, 45)
 	mainStroke.Thickness = 1.5
 	mainStroke.Parent = MainFrame
 
 	local Header = Instance.new("Frame")
-	Header.Size = UDim2.new(1, 0, 0, 44)
-	Header.BackgroundColor3 = Color3.fromRGB(22, 14, 18)
+	Header.Size = UDim2.new(1, 0, 0, 46)
+	Header.BackgroundColor3 = Color3.fromRGB(22, 15, 20)
 	Header.BorderSizePixel = 0
 	Header.ZIndex = 12
 	Header.Parent = MainFrame
@@ -226,11 +418,11 @@ local function buildHubGui(targetParent)
 	headerLine.Parent = Header
 
 	local Title = Instance.new("TextLabel")
-	Title.Size = UDim2.new(0.7, 0, 1, 0)
+	Title.Size = UDim2.new(0.65, 0, 1, 0)
 	Title.Position = UDim2.new(0, 14, 0, 0)
 	Title.BackgroundTransparency = 1
-	Title.Text = "KONTRA HUB  v5.0 [RAGE]"
-	Title.TextColor3 = Color3.fromRGB(255, 85, 85)
+	Title.Text = "KONTRA HUB  v7.0 [RAGE + SILENT]"
+	Title.TextColor3 = Color3.fromRGB(255, 92, 92)
 	Title.Font = Enum.Font.GothamBlack
 	Title.TextSize = 14
 	Title.TextXAlignment = Enum.TextXAlignment.Left
@@ -238,11 +430,11 @@ local function buildHubGui(targetParent)
 	Title.Parent = Header
 
 	local DelHint = Instance.new("TextLabel")
-	DelHint.Size = UDim2.new(0.3, -14, 1, 0)
-	DelHint.Position = UDim2.new(0.7, 0, 0, 0)
+	DelHint.Size = UDim2.new(0.35, -14, 1, 0)
+	DelHint.Position = UDim2.new(0.65, 0, 0, 0)
 	DelHint.BackgroundTransparency = 1
-	DelHint.Text = "[DEL] Gizle"
-	DelHint.TextColor3 = Color3.fromRGB(180, 140, 145)
+	DelHint.Text = "[DEL] Gizle  •  Kutu: Klavye"
+	DelHint.TextColor3 = Color3.fromRGB(190, 150, 156)
 	DelHint.Font = Enum.Font.GothamMedium
 	DelHint.TextSize = 11
 	DelHint.TextXAlignment = Enum.TextXAlignment.Right
@@ -250,8 +442,8 @@ local function buildHubGui(targetParent)
 	DelHint.Parent = Header
 
 	local Sidebar = Instance.new("Frame")
-	Sidebar.Size = UDim2.new(0, 118, 1, -56)
-	Sidebar.Position = UDim2.new(0, 10, 0, 50)
+	Sidebar.Size = UDim2.new(0, 124, 1, -58)
+	Sidebar.Position = UDim2.new(0, 10, 0, 52)
 	Sidebar.BackgroundColor3 = Color3.fromRGB(18, 14, 20)
 	Sidebar.BorderSizePixel = 0
 	Sidebar.ZIndex = 12
@@ -273,8 +465,8 @@ local function buildHubGui(targetParent)
 	sidePad.Parent = Sidebar
 
 	local ContentArea = Instance.new("Frame")
-	ContentArea.Size = UDim2.new(0, 324, 1, -56)
-	ContentArea.Position = UDim2.new(0, 136, 0, 50)
+	ContentArea.Size = UDim2.new(0, 353, 1, -58)
+	ContentArea.Position = UDim2.new(0, 142, 0, 52)
 	ContentArea.BackgroundColor3 = Color3.fromRGB(18, 14, 20)
 	ContentArea.BorderSizePixel = 0
 	ContentArea.ZIndex = 12
@@ -296,7 +488,7 @@ local function buildHubGui(targetParent)
 		page.BorderSizePixel = 0
 		page.ScrollBarThickness = 4
 		page.ScrollBarImageColor3 = Color3.fromRGB(239, 68, 68)
-		page.CanvasSize = UDim2.new(0, 0, 0, 480)
+		page.CanvasSize = UDim2.new(0, 0, 0, 640)
 		page.Visible = false
 		page.ZIndex = 14
 		page.Parent = ContentArea
@@ -319,7 +511,7 @@ local function buildHubGui(targetParent)
 	local function addNavTab(name, order)
 		local btn = Instance.new("TextButton")
 		btn.Name = name .. "Nav"
-		btn.Size = UDim2.new(1, 0, 0, 34)
+		btn.Size = UDim2.new(1, 0, 0, 36)
 		btn.LayoutOrder = order
 		btn.Text = name
 		btn.Font = Enum.Font.GothamBold
@@ -364,7 +556,7 @@ local function buildHubGui(targetParent)
 		c.Parent = card
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(0.68, -8, 1, 0)
+		lbl.Size = UDim2.new(0.7, -8, 1, 0)
 		lbl.Position = UDim2.new(0, 10, 0, 0)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = text
@@ -376,8 +568,8 @@ local function buildHubGui(targetParent)
 		lbl.Parent = card
 
 		local pill = Instance.new("TextButton")
-		pill.Size = UDim2.new(0, 64, 0, 24)
-		pill.Position = UDim2.new(1, -72, 0.5, -12)
+		pill.Size = UDim2.new(0, 66, 0, 24)
+		pill.Position = UDim2.new(1, -74, 0.5, -12)
 		pill.Font = Enum.Font.GothamBold
 		pill.TextSize = 11
 		pill.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -412,13 +604,13 @@ local function buildHubGui(targetParent)
 		end)
 	end
 
-	local function addSlider(pageData, labelText, minVal, maxVal, decimals, getVal, setVal)
+	local function addSlider(pageData, labelText, minVal, maxVal, decimals, getVal, setVal, showAsPercent)
 		local yPos = pageData.NextY
-		pageData.NextY = yPos + 58
+		pageData.NextY = yPos + 62
 		ensureCanvas(pageData)
 
 		local holder = Instance.new("Frame")
-		holder.Size = UDim2.new(1, -8, 0, 50)
+		holder.Size = UDim2.new(1, -8, 0, 54)
 		holder.Position = UDim2.new(0, 2, 0, yPos)
 		holder.BackgroundColor3 = Color3.fromRGB(30, 22, 28)
 		holder.BorderSizePixel = 0
@@ -430,9 +622,10 @@ local function buildHubGui(targetParent)
 		hc.Parent = holder
 
 		local topLbl = Instance.new("TextLabel")
-		topLbl.Size = UDim2.new(1, -20, 0, 18)
-		topLbl.Position = UDim2.new(0, 10, 0, 5)
+		topLbl.Size = UDim2.new(0.62, -10, 0, 20)
+		topLbl.Position = UDim2.new(0, 10, 0, 4)
 		topLbl.BackgroundTransparency = 1
+		topLbl.Text = labelText
 		topLbl.Font = Enum.Font.GothamSemibold
 		topLbl.TextSize = 11
 		topLbl.TextColor3 = Color3.fromRGB(240, 225, 228)
@@ -440,9 +633,25 @@ local function buildHubGui(targetParent)
 		topLbl.ZIndex = 17
 		topLbl.Parent = holder
 
+		local inputBox = Instance.new("TextBox")
+		inputBox.Size = UDim2.new(0, 88, 0, 20)
+		inputBox.Position = UDim2.new(1, -98, 0, 4)
+		inputBox.BackgroundColor3 = Color3.fromRGB(44, 32, 39)
+		inputBox.BorderSizePixel = 0
+		inputBox.ClearTextOnFocus = false
+		inputBox.Font = Enum.Font.GothamBold
+		inputBox.TextSize = 11
+		inputBox.TextColor3 = Color3.fromRGB(255, 130, 130)
+		inputBox.ZIndex = 18
+		inputBox.Parent = holder
+
+		local ibc = Instance.new("UICorner")
+		ibc.CornerRadius = UDim.new(0, 5)
+		ibc.Parent = inputBox
+
 		local barBg = Instance.new("Frame")
-		barBg.Size = UDim2.new(1, -20, 0, 8)
-		barBg.Position = UDim2.new(0, 10, 0, 30)
+		barBg.Size = UDim2.new(1, -20, 0, 9)
+		barBg.Position = UDim2.new(0, 10, 0, 33)
 		barBg.BackgroundColor3 = Color3.fromRGB(62, 48, 54)
 		barBg.BorderSizePixel = 0
 		barBg.ZIndex = 17
@@ -453,4 +662,513 @@ local function buildHubGui(targetParent)
 		bgc.Parent = barBg
 
 		local fill = Instance.new("Frame")
-		fill.Size = UDim2.new(
+		fill.Size = UDim2.new(0.25, 0, 1, 0)
+		fill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 18
+		fill.Parent = barBg
+
+		local fc = Instance.new("UICorner")
+		fc.CornerRadius = UDim.new(1, 0)
+		fc.Parent = fill
+
+		local dragging = false
+
+		local function roundVal(v)
+			if decimals and decimals > 0 then
+				local mult = 10 ^ decimals
+				return math.floor(v * mult + 0.5) / mult
+			end
+			return math.floor(v + 0.5)
+		end
+
+		local function formatDisplay(val)
+			if showAsPercent then
+				local pct = math.floor(val * 100 + 0.5)
+				return tostring(pct) .. "%"
+			end
+			return tostring(val)
+		end
+
+		local function applyActualValue(rawVal)
+			local clamped = math.clamp(roundVal(tonumber(rawVal) or minVal), minVal, maxVal)
+			pcall(setVal, clamped)
+			local denom = math.max(0.0001, maxVal - minVal)
+			local ratio = math.clamp((clamped - minVal) / denom, 0, 1)
+			fill.Size = UDim2.new(ratio, 0, 1, 0)
+			if not inputBox:IsFocused() then
+				inputBox.Text = formatDisplay(clamped)
+			end
+		end
+
+		local function applyRatio(ratio)
+			ratio = math.clamp(ratio, 0, 1)
+			applyActualValue(minVal + (maxVal - minVal) * ratio)
+		end
+
+		local okCur, curVal = pcall(getVal)
+		applyActualValue(tonumber(curVal) or minVal)
+
+		inputBox.FocusLost:Connect(function()
+			local cleaned = string.gsub(inputBox.Text, "%%", "")
+			cleaned = string.gsub(cleaned, ",", ".")
+			local num = tonumber(cleaned)
+			if num then
+				if showAsPercent and num > 1 then
+					num = num / 100
+				end
+				applyActualValue(num)
+			else
+				local okNow, nowVal = pcall(getVal)
+				inputBox.Text = formatDisplay(tonumber(nowVal) or minVal)
+			end
+		end)
+
+		barBg.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				dragging = true
+				local w = math.max(1, barBg.AbsoluteSize.X)
+				applyRatio((inp.Position.X - barBg.AbsolutePosition.X) / w)
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				dragging = false
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(inp)
+			if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+				local w = math.max(1, barBg.AbsoluteSize.X)
+				applyRatio((inp.Position.X - barBg.AbsolutePosition.X) / w)
+			end
+		end)
+	end
+
+	-- RageAim Sekmesi (Silent Aim + Hard-Lock Aimbot)
+	local aimPage = pages["RageAim"]
+	addToggle(aimPage, "Silent Aim (Sadece Kafa)", function() return Config.SilentAim.Enabled end, function(v) Config.SilentAim.Enabled = v end)
+	addToggle(aimPage, "Silent WallCheck", function() return Config.SilentAim.WallCheck end, function(v) Config.SilentAim.WallCheck = v end)
+	addToggle(aimPage, "Silent Prediction", function() return Config.SilentAim.Prediction end, function(v) Config.SilentAim.Prediction = v end)
+	addSlider(aimPage, "Silent Hit Chance (%)", 0.0, 1.0, 2, function() return Config.SilentAim.HitChance end, function(v) Config.SilentAim.HitChance = v end, true)
+	addSlider(aimPage, "Silent FOV (px)", 50, 2000, 0, function() return Config.SilentAim.FOV end, function(v) Config.SilentAim.FOV = v end, false)
+
+	addToggle(aimPage, "Hard-Lock Aimbot (Kamera)", function() return Config.Aimbot.Enabled end, function(v) Config.Aimbot.Enabled = v end)
+	addToggle(aimPage, "Auto-Fire (Kilitlenince Ateş)", function() return Config.Aimbot.AutoFire end, function(v) Config.Aimbot.AutoFire = v end)
+	addToggle(aimPage, "Sadece Sağ Tık", function() return Config.Aimbot.HoldRMB end, function(v) Config.Aimbot.HoldRMB = v end)
+	addToggle(aimPage, "Aimbot WallCheck", function() return Config.Aimbot.WallCheck end, function(v) Config.Aimbot.WallCheck = v end)
+	addToggle(aimPage, "FOV Çemberi", function() return Config.SilentAim.ShowFOV end, function(v) Config.SilentAim.ShowFOV = v end)
+	addSlider(aimPage, "Aimbot Kilit Gücü (%)", 0.1, 1.0, 2, function() return Config.Aimbot.Smoothness end, function(v) Config.Aimbot.Smoothness = v end, true)
+	addSlider(aimPage, "Aimbot FOV (px)", 50, 2000, 0, function() return Config.Aimbot.FOV end, function(v) Config.Aimbot.FOV = v end, false)
+	addSlider(aimPage, "Prediction Gücü (%)", 0.0, 0.5, 3, function() return Config.Aimbot.PredictionFactor end, function(v)
+		Config.Aimbot.PredictionFactor = v
+		Config.SilentAim.PredictionFactor = v
+	end, true)
+
+	-- RageESP Sekmesi
+	local espPage = pages["RageESP"]
+	addToggle(espPage, "Rage ESP", function() return Config.ESP.Enabled end, function(v) Config.ESP.Enabled = v end)
+	addToggle(espPage, "TeamCheck", function() return Config.ESP.TeamCheck end, function(v) Config.ESP.TeamCheck = v end)
+	addToggle(espPage, "2D Kutu", function() return Config.ESP.Boxes end, function(v) Config.ESP.Boxes = v end)
+	addToggle(espPage, "Tracer Çizgileri", function() return Config.ESP.Tracers end, function(v) Config.ESP.Tracers = v end)
+	addToggle(espPage, "İsim, Mesafe & HP", function() return Config.ESP.Names end, function(v) Config.ESP.Names = v end)
+	addToggle(espPage, "Can Çubuğu", function() return Config.ESP.HealthBar end, function(v) Config.ESP.HealthBar = v end)
+
+	-- RageMisc Sekmesi
+	local miscPage = pages["RageMisc"]
+	addToggle(miscPage, "0ms Triggerbot", function() return Config.Triggerbot.Enabled end, function(v) Config.Triggerbot.Enabled = v end)
+	addToggle(miscPage, "Trigger WallCheck", function() return Config.Triggerbot.WallCheck end, function(v) Config.Triggerbot.WallCheck = v end)
+	addToggle(miscPage, "Full No-Recoil", function() return Config.NoRecoil.Enabled end, function(v) Config.NoRecoil.Enabled = v end)
+	addToggle(miscPage, "Spinbot (Anti-Aim)", function() return Config.RageMisc.Spinbot end, function(v) Config.RageMisc.Spinbot = v end)
+	addToggle(miscPage, "Rage Speed Boost", function() return Config.RageMisc.SpeedHack end, function(v) Config.RageMisc.SpeedHack = v end)
+	addToggle(miscPage, "TeamCheck", function() return Config.TeamCheck end, function(v) Config.TeamCheck = v end)
+	addSlider(miscPage, "No-Recoil Oranı (%)", 0.0, 1.0, 2, function() return Config.NoRecoil.Strength end, function(v) Config.NoRecoil.Strength = v end, true)
+	addSlider(miscPage, "Recoil Aşağı Çekiş", 0.0, 15.0, 1, function() return Config.NoRecoil.PullDown end, function(v) Config.NoRecoil.PullDown = v end, false)
+	addSlider(miscPage, "Trigger Delay (sn)", 0.0, 0.25, 2, function() return Config.Triggerbot.Delay end, function(v) Config.Triggerbot.Delay = v end, false)
+	addSlider(miscPage, "Spinbot Hızı", 10, 150, 0, function() return Config.RageMisc.SpinSpeed end, function(v) Config.RageMisc.SpinSpeed = v end, false)
+	addSlider(miscPage, "WalkSpeed Değeri", 16, 80, 0, function() return Config.RageMisc.SpeedBoost end, function(v) Config.RageMisc.SpeedBoost = v end, false)
+
+	local okParent = pcall(function() ScreenGui.Parent = targetParent end)
+	if not okParent then
+		ScreenGui:Destroy()
+		return nil, nil
+	end
+
+	getgenv().KontraActiveGui = ScreenGui
+	return ScreenGui, MainFrame
+end
+
+local activeFrame = nil
+
+local function mountSingleHub()
+	destroyAllExistingHubs()
+
+	local okHui, hui = pcall(function() return gethui and gethui() end)
+	if okHui and hui then
+		local gui, frame = buildHubGui(hui)
+		if gui and frame then
+			activeFrame = frame
+			return
+		end
+	end
+
+	local okCore, frameCore = pcall(function()
+		local _, fr = buildHubGui(CoreGui)
+		return fr
+	end)
+	if okCore and frameCore then
+		activeFrame = frameCore
+		return
+	end
+
+	local pGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if pGui then
+		local _, fr = buildHubGui(pGui)
+		activeFrame = fr
+	end
+end
+
+mountSingleHub()
+
+if not getgenv().KontraV7DeleteBound then
+	getgenv().KontraV7DeleteBound = true
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.Delete then
+			Config.MenuOpen = not Config.MenuOpen
+			if activeFrame and activeFrame.Parent then
+				activeFrame.Visible = Config.MenuOpen
+			end
+		end
+	end)
+end
+
+-- ==========================================
+-- ESP & TRACERS (DRAWING API)
+-- ==========================================
+local hasDrawing = (typeof(Drawing) == "table") and (typeof(Drawing.new) == "function")
+local espCache = {}
+
+local function safeDrawingNew(className, props)
+	if not hasDrawing then return nil end
+	local ok, obj = pcall(function()
+		local d = Drawing.new(className)
+		for k, v in pairs(props) do
+			d[k] = v
+		end
+		return d
+	end)
+	return ok and obj or nil
+end
+
+local function hideEspEntry(entry)
+	for _, obj in pairs(entry) do
+		if obj then
+			pcall(function() obj.Visible = false end)
+		end
+	end
+end
+
+local function createEsp(player)
+	if not hasDrawing then return end
+	espCache[player] = {
+		Box = safeDrawingNew("Square", {
+			Thickness = 1.6,
+			Filled = false,
+			Color = Color3.fromRGB(255, 45, 45),
+			Visible = false
+		}),
+		Tracer = safeDrawingNew("Line", {
+			Thickness = 1.2,
+			Color = Color3.fromRGB(255, 70, 70),
+			Visible = false
+		}),
+		NameText = safeDrawingNew("Text", {
+			Size = 13,
+			Center = true,
+			Outline = true,
+			Color = Color3.fromRGB(255, 235, 235),
+			Visible = false
+		}),
+		HpBg = safeDrawingNew("Line", {
+			Thickness = 3,
+			Color = Color3.fromRGB(15, 15, 15),
+			Visible = false
+		}),
+		HpFill = safeDrawingNew("Line", {
+			Thickness = 2,
+			Color = Color3.fromRGB(50, 235, 110),
+			Visible = false
+		})
+	}
+end
+
+local function removeEsp(player)
+	local entry = espCache[player]
+	if entry then
+		for _, obj in pairs(entry) do
+			if obj then pcall(function() obj:Remove() end) end
+		end
+		espCache[player] = nil
+	end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= LocalPlayer then createEsp(plr) end
+end
+Players.PlayerAdded:Connect(function(plr)
+	if plr ~= LocalPlayer then createEsp(plr) end
+end)
+Players.PlayerRemoving:Connect(removeEsp)
+
+local fovCircle = safeDrawingNew("Circle", {
+	Thickness = 1.3,
+	NumSides = 64,
+	Filled = false,
+	Color = Color3.fromRGB(239, 68, 68),
+	Visible = false
+})
+
+-- ==========================================
+-- ANA RAGE DÖNGÜSÜ
+-- ==========================================
+local lastShot = 0
+local lastCamLook = nil
+local wasFiring = false
+local aimLockedThisFrame = false
+local spinAngle = 0
+
+local function fireRageShot()
+	if os.clock() - lastShot < Config.Triggerbot.Delay then
+		return
+	end
+	lastShot = os.clock()
+
+	if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+		pcall(mouse1press)
+		task.delay(0.01, function()
+			pcall(mouse1release)
+		end)
+	elseif typeof(mouse1click) == "function" then
+		pcall(mouse1click)
+	end
+end
+
+local function applyNoRecoilStep(cam)
+	if not cam then return end
+	local lmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+	if Config.NoRecoil.Enabled and (lmbHeld or aimLockedThisFrame) then
+		local currentLook = cam.CFrame.LookVector
+		if wasFiring and lastCamLook and not aimLockedThisFrame then
+			local _, prevPitch, _ = CFrame.lookAt(Vector3.zero, lastCamLook):ToEulerAnglesYXZ()
+			local _, currPitch, _ = CFrame.lookAt(Vector3.zero, currentLook):ToEulerAnglesYXZ()
+			local pitchDelta = currPitch - prevPitch
+
+			if pitchDelta > 0.0001 then
+				local compAngle = pitchDelta * Config.NoRecoil.Strength
+				local pos = cam.CFrame.Position
+				local currentPitch, currentYaw, _ = cam.CFrame:ToEulerAnglesYXZ()
+				cam.CFrame = CFrame.new(pos) * CFrame.fromEulerAnglesYXZ(currentPitch - compAngle, currentYaw, 0)
+			end
+		end
+
+		if Config.NoRecoil.PullDown > 0 and typeof(mousemoverel) == "function" then
+			pcall(mousemoverel, 0, Config.NoRecoil.PullDown)
+		end
+
+		lastCamLook = cam.CFrame.LookVector
+		wasFiring = true
+	else
+		wasFiring = false
+		lastCamLook = cam.CFrame.LookVector
+	end
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	local cam = getActiveCamera()
+	if cam then
+		applyNoRecoilStep(cam)
+	end
+
+	local myChar = findCharacterForPlayer(LocalPlayer)
+	local myHum = getHumanoid(myChar)
+	local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+	if myHum and myHum.Health > 0 then
+		if Config.RageMisc.SpeedHack then
+			myHum.WalkSpeed = Config.RageMisc.SpeedBoost
+		end
+
+		if Config.RageMisc.Spinbot and myHrp then
+			myHum.AutoRotate = false
+			spinAngle = (spinAngle + (Config.RageMisc.SpinSpeed * 25 * dt)) % 360
+			myHrp.CFrame = CFrame.new(myHrp.Position) * CFrame.Angles(0, math.rad(spinAngle), 0)
+		else
+			myHum.AutoRotate = true
+		end
+	end
+end)
+
+local function findEnemyFromHitInstance(instance)
+	local current = instance
+	while current and current ~= Workspace do
+		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
+			local plr = Players:GetPlayerFromCharacter(current)
+			if not plr then
+				for _, p in ipairs(Players:GetPlayers()) do
+					if findCharacterForPlayer(p) == current then
+						plr = p
+						break
+					end
+				end
+			end
+			if plr and isEnemyForAim(plr) and isAlive(current) then
+				return plr, current
+			end
+		end
+		current = current.Parent
+	end
+	return nil, nil
+end
+
+local function updateTriggerbot(cam)
+	if not Config.Triggerbot.Enabled or not cam then return end
+
+	if Config.SilentAim.Enabled and activeSilentHead then
+		fireRageShot()
+		return
+	end
+
+	local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+	local ray = cam:ViewportPointToRay(center.X, center.Y)
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excludeList = {}
+	local myChar = findCharacterForPlayer(LocalPlayer)
+	if myChar then table.insert(excludeList, myChar) end
+	params.FilterDescendantsInstances = excludeList
+
+	local res = Workspace:Raycast(ray.Origin, ray.Direction * 1500, params)
+	if not res or not res.Instance then return end
+
+	local enemyPlr, enemyChar = findEnemyFromHitInstance(res.Instance)
+	if enemyPlr and enemyChar then
+		if not Config.Triggerbot.WallCheck or hasLineOfSight(res.Instance.Position, enemyChar, true) then
+			fireRageShot()
+		end
+	end
+end
+
+RunService.RenderStepped:Connect(function()
+	local cam = getActiveCamera()
+	if not cam then return end
+
+	refreshSilentTarget()
+
+	local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+	local bottomCenter = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
+
+	if fovCircle then
+		pcall(function()
+			fovCircle.Position = center
+			fovCircle.Radius = Config.SilentAim.Enabled and Config.SilentAim.FOV or Config.Aimbot.FOV
+			fovCircle.Visible = Config.SilentAim.ShowFOV and (Config.SilentAim.Enabled or Config.Aimbot.Enabled)
+		end)
+	end
+
+	-- Rage ESP & Tracers
+	if hasDrawing then
+		for player, entry in pairs(espCache) do
+			local char = findCharacterForPlayer(player)
+			local hum = getHumanoid(char)
+			local valid = Config.ESP.Enabled and isEnemyForEsp(player) and hum and hum.Health > 0
+			local hrp = valid and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
+			local head = valid and (char:FindFirstChild("Head") or hrp)
+
+			if valid and hrp and head then
+				local rootPos, onScreen = cam:WorldToViewportPoint(hrp.Position)
+				local topPos = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.55, 0))
+				local botPos = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.0, 0))
+
+				if onScreen and rootPos.Z > 0 then
+					local h = math.max(12, math.abs(topPos.Y - botPos.Y))
+					local w = h * 0.55
+					local x = rootPos.X - w / 2
+					local y = topPos.Y
+
+					if entry.Box then
+						pcall(function()
+							entry.Box.Size = Vector2.new(w, h)
+							entry.Box.Position = Vector2.new(x, y)
+							entry.Box.Visible = Config.ESP.Boxes
+						end)
+					end
+
+					if entry.Tracer then
+						pcall(function()
+							entry.Tracer.From = bottomCenter
+							entry.Tracer.To = Vector2.new(rootPos.X, y + h)
+							entry.Tracer.Visible = Config.ESP.Tracers
+						end)
+					end
+
+					if entry.NameText then
+						pcall(function()
+							local dist = math.floor((cam.CFrame.Position - hrp.Position).Magnitude)
+							entry.NameText.Text = string.format("%s [%dm] (%d HP)", player.Name, dist, math.floor(hum.Health))
+							entry.NameText.Position = Vector2.new(rootPos.X, y - 16)
+							entry.NameText.Visible = Config.ESP.Names
+						end)
+					end
+
+					if entry.HpBg and entry.HpFill then
+						pcall(function()
+							local ratio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+							local barX = x - 6
+							entry.HpBg.From = Vector2.new(barX, y)
+							entry.HpBg.To = Vector2.new(barX, y + h)
+							entry.HpBg.Visible = Config.ESP.HealthBar
+
+							entry.HpFill.From = Vector2.new(barX, y + h * (1 - ratio))
+							entry.HpFill.To = Vector2.new(barX, y + h)
+							entry.HpFill.Color = Color3.fromRGB(255 * (1 - ratio), 220 * ratio, 65)
+							entry.HpFill.Visible = Config.ESP.HealthBar
+						end)
+					end
+				else
+					hideEspEntry(entry)
+				end
+			else
+				hideEspEntry(entry)
+			end
+		end
+	end
+
+	-- İsteğe Bağlı Hard-Lock Aimbot
+	local rmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+	aimLockedThisFrame = false
+	Config.Aimbot.TargetPart = "Head"
+
+	if Config.Aimbot.Enabled and (not Config.Aimbot.HoldRMB or rmbHeld) then
+		local headPart, aimPos = getBestHeadTarget(
+			Config.Aimbot.FOV,
+			Config.Aimbot.WallCheck,
+			Config.Aimbot.Prediction,
+			Config.Aimbot.PredictionFactor
+		)
+		if headPart and aimPos then
+			aimLockedThisFrame = true
+			local currentCF = cam.CFrame
+			local targetCF = CFrame.lookAt(currentCF.Position, aimPos)
+			local alpha = math.clamp(Config.Aimbot.Smoothness, 0.01, 1.0)
+			cam.CFrame = (alpha >= 0.99) and targetCF or currentCF:Lerp(targetCF, alpha)
+
+			if Config.Aimbot.AutoFire then
+				fireRageShot()
+			end
+		end
+	end
+
+	updateTriggerbot(cam)
+end)
