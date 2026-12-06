@@ -1,0 +1,639 @@
+-- Kontra Pro Hub v2.0 (Aimbot + ESP + Triggerbot + WallCheck + TeamCheck + Sliders)
+-- Toggle Menu Key: Enum.KeyCode.Delete
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ==========================================
+-- AYARLAR
+-- ==========================================
+getgenv().KontraHubConfig = getgenv().KontraHubConfig or {
+    MenuOpen = true,
+    TeamCheck = true,
+    Aimbot = {
+        Enabled = false,
+        HoldRMB = false,        -- true yapılırsa sadece sağ tık basılıyken nişan alır
+        WallCheck = true,
+        Smoothness = 0.22,      -- 0.05 (çok hızlı) - 1.00 (çok yumuşak)
+        FOV = 135,              -- Piksel
+        ShowFOV = true,
+        TargetPart = "Head"     -- "Head" veya "HumanoidRootPart"
+    },
+    ESP = {
+        Enabled = false,
+        Boxes = true,
+        Names = true,
+        HealthBar = true
+    },
+    Triggerbot = {
+        Enabled = false,
+        WallCheck = true,
+        Delay = 0.06            -- Saniye
+    }
+}
+
+local Config = getgenv().KontraHubConfig
+
+local function getGuiParent()
+    local ok, res = pcall(function() return gethui and gethui() end)
+    if ok and res then return res end
+    local ok2, res2 = pcall(function() return CoreGui end)
+    if ok2 and res2 then return res2 end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local parentGui = getGuiParent()
+local oldGui = parentGui:FindFirstChild("KontraProHub")
+if oldGui then oldGui:Destroy() end
+
+-- ==========================================
+-- 1. MODERN SADE UI (SEKMELİ + SLIDER + DELETE)
+-- ==========================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "KontraProHub"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = parentGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 340, 0, 380)
+MainFrame.Position = UDim2.new(0.5, -170, 0.5, -190)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 21, 26)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Visible = Config.MenuOpen
+MainFrame.Parent = ScreenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 10)
+mainCorner.Parent = MainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(45, 48, 58)
+mainStroke.Thickness = 1
+mainStroke.Parent = MainFrame
+
+-- Üst Bar
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.BackgroundColor3 = Color3.fromRGB(26, 28, 34)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 10)
+topCorner.Parent = TopBar
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(0.65, 0, 1, 0)
+Title.Position = UDim2.new(0, 14, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "KONTRA HUB  v2.0"
+Title.TextColor3 = Color3.fromRGB(242, 244, 248)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TopBar
+
+local Hint = Instance.new("TextLabel")
+Hint.Size = UDim2.new(0.35, -14, 1, 0)
+Hint.Position = UDim2.new(0.65, 0, 0, 0)
+Hint.BackgroundTransparency = 1
+Hint.Text = "[DEL] Gizle"
+Hint.TextColor3 = Color3.fromRGB(145, 152, 168)
+Hint.Font = Enum.Font.GothamMedium
+Hint.TextSize = 12
+Hint.TextXAlignment = Enum.TextXAlignment.Right
+Hint.Parent = TopBar
+
+-- Sekme Barı
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, -20, 0, 32)
+TabBar.Position = UDim2.new(0, 10, 0, 50)
+TabBar.BackgroundColor3 = Color3.fromRGB(27, 29, 36)
+TabBar.BorderSizePixel = 0
+TabBar.Parent = MainFrame
+
+local tabBarCorner = Instance.new("UICorner")
+tabBarCorner.CornerRadius = UDim.new(0, 7)
+tabBarCorner.Parent = TabBar
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+TabLayout.Padding = UDim.new(0, 6)
+TabLayout.Parent = TabBar
+
+-- İçerik Alanı
+local PagesContainer = Instance.new("Frame")
+PagesContainer.Size = UDim2.new(1, -20, 1, -94)
+PagesContainer.Position = UDim2.new(0, 10, 0, 88)
+PagesContainer.BackgroundTransparency = 1
+PagesContainer.Parent = MainFrame
+
+local pages = {}
+local tabButtons = {}
+
+local function createPage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = PagesContainer
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+
+    local pad = Instance.new("UIPadding")
+    pad.PaddingRight = UDim.new(0, 4)
+    pad.Parent = page
+
+    pages[name] = page
+    return page
+end
+
+local function selectTab(name)
+    for pName, page in pairs(pages) do
+        page.Visible = (pName == name)
+    end
+    for tName, btn in pairs(tabButtons) do
+        local active = (tName == name)
+        btn.BackgroundColor3 = active and Color3.fromRGB(58, 120, 220) or Color3.fromRGB(34, 37, 46)
+        btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(175, 182, 196)
+    end
+end
+
+local function createTabButton(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.31, 0, 0, 26)
+    btn.Position = UDim2.new(0, 0, 0, 3)
+    btn.LayoutOrder = order
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 12
+    btn.BorderSizePixel = 0
+    btn.Parent = TabBar
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(function()
+        selectTab(name)
+    end)
+
+    tabButtons[name] = btn
+    createPage(name)
+end
+
+createTabButton("Aimbot", 1)
+createTabButton("ESP", 2)
+createTabButton("Misc", 3)
+selectTab("Aimbot")
+
+-- UI Yardımcıları
+local function addToggle(page, text, order, getState, setState)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.LayoutOrder = order
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 13
+    btn.TextColor3 = Color3.fromRGB(245, 247, 250)
+    btn.BorderSizePixel = 0
+    btn.Parent = page
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 7)
+    c.Parent = btn
+
+    local function refresh()
+        local active = getState()
+        btn.Text = text .. "   [" .. (active and "AÇIK" or "KAPALI") .. "]"
+        btn.BackgroundColor3 = active and Color3.fromRGB(36, 130, 86) or Color3.fromRGB(32, 35, 44)
+    end
+
+    refresh()
+    btn.MouseButton1Click:Connect(function()
+        setState(not getState())
+        refresh()
+    end)
+    return refresh
+end
+
+local function addSlider(page, labelText, minVal, maxVal, decimals, order, getVal, setVal)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, 0, 0, 48)
+    holder.LayoutOrder = order
+    holder.BackgroundColor3 = Color3.fromRGB(30, 33, 41)
+    holder.BorderSizePixel = 0
+    holder.Parent = page
+
+    local hc = Instance.new("UICorner")
+    hc.CornerRadius = UDim.new(0, 7)
+    hc.Parent = holder
+
+    local topLbl = Instance.new("TextLabel")
+    topLbl.Size = UDim2.new(1, -16, 0, 20)
+    topLbl.Position = UDim2.new(0, 8, 0, 3)
+    topLbl.BackgroundTransparency = 1
+    topLbl.Font = Enum.Font.GothamMedium
+    topLbl.TextSize = 12
+    topLbl.TextColor3 = Color3.fromRGB(215, 220, 230)
+    topLbl.TextXAlignment = Enum.TextXAlignment.Left
+    topLbl.Parent = holder
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, -16, 0, 8)
+    barBg.Position = UDim2.new(0, 8, 0, 29)
+    barBg.BackgroundColor3 = Color3.fromRGB(50, 54, 66)
+    barBg.BorderSizePixel = 0
+    barBg.Parent = holder
+
+    local bgCorner = Instance.new("UICorner")
+    bgCorner.CornerRadius = UDim.new(1, 0)
+    bgCorner.Parent = barBg
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(75, 140, 245)
+    fill.BorderSizePixel = 0
+    fill.Parent = barBg
+
+    local fillCorner = Instance.new("UICorner")
+    fillCorner.CornerRadius = UDim.new(1, 0)
+    fillCorner.Parent = fill
+
+    local dragging = false
+
+    local function formatVal(v)
+        if decimals and decimals > 0 then
+            local mult = 10 ^ decimals
+            return math.floor(v * mult + 0.5) / mult
+        end
+        return math.floor(v + 0.5)
+    end
+
+    local function updateFromRatio(ratio)
+        ratio = math.clamp(ratio, 0, 1)
+        local raw = minVal + (maxVal - minVal) * ratio
+        local val = formatVal(raw)
+        setVal(val)
+        local actualRatio = (val - minVal) / (maxVal - minVal)
+        fill.Size = UDim2.new(math.clamp(actualRatio, 0, 1), 0, 1, 0)
+        topLbl.Text = string.format("%s: %s", labelText, tostring(val))
+    end
+
+    updateFromRatio((getVal() - minVal) / (maxVal - minVal))
+
+    barBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            local ratio = (input.Position.X - barBg.AbsolutePosition.X) / barBg.AbsoluteSize.X
+            updateFromRatio(ratio)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local ratio = (input.Position.X - barBg.AbsolutePosition.X) / barBg.AbsoluteSize.X
+            updateFromRatio(ratio)
+        end
+    end)
+end
+
+-- Aimbot Sekmesi
+local aimPage = pages["Aimbot"]
+addToggle(aimPage, "Aimbot", 1, function() return Config.Aimbot.Enabled end, function(v) Config.Aimbot.Enabled = v end)
+addToggle(aimPage, "Sadece Sağ Tıkta Çalış", 2, function() return Config.Aimbot.HoldRMB end, function(v) Config.Aimbot.HoldRMB = v end)
+addToggle(aimPage, "WallCheck (Duvar)", 3, function() return Config.Aimbot.WallCheck end, function(v) Config.Aimbot.WallCheck = v end)
+addToggle(aimPage, "FOV Çemberi", 4, function() return Config.Aimbot.ShowFOV end, function(v) Config.Aimbot.ShowFOV = v end)
+
+addToggle(aimPage, "Hedef: Head", 5, function()
+    return Config.Aimbot.TargetPart == "Head"
+end, function(isHead)
+    Config.Aimbot.TargetPart = isHead and "Head" or "HumanoidRootPart"
+end)
+
+addSlider(aimPage, "FOV Yarıçapı", 30, 350, 0, 6, function() return Config.Aimbot.FOV end, function(v) Config.Aimbot.FOV = v end)
+addSlider(aimPage, "Smoothness", 0.05, 1.0, 2, 7, function() return Config.Aimbot.Smoothness end, function(v) Config.Aimbot.Smoothness = v end)
+
+-- ESP Sekmesi
+local espPage = pages["ESP"]
+addToggle(espPage, "ESP Aktif", 1, function() return Config.ESP.Enabled end, function(v) Config.ESP.Enabled = v end)
+addToggle(espPage, "2D Kutu (Box)", 2, function() return Config.ESP.Boxes end, function(v) Config.ESP.Boxes = v end)
+addToggle(espPage, "İsim & Mesafe", 3, function() return Config.ESP.Names end, function(v) Config.ESP.Names = v end)
+addToggle(espPage, "Can Çubuğu (HealthBar)", 4, function() return Config.ESP.HealthBar end, function(v) Config.ESP.HealthBar = v end)
+
+-- Misc / Triggerbot Sekmesi
+local miscPage = pages["Misc"]
+addToggle(miscPage, "Triggerbot", 1, function() return Config.Triggerbot.Enabled end, function(v) Config.Triggerbot.Enabled = v end)
+addToggle(miscPage, "Trigger WallCheck", 2, function() return Config.Triggerbot.WallCheck end, function(v) Config.Triggerbot.WallCheck = v end)
+addToggle(miscPage, "TeamCheck (Takım)", 3, function() return Config.TeamCheck end, function(v) Config.TeamCheck = v end)
+addSlider(miscPage, "Trigger Delay (sn)", 0.01, 0.35, 2, 4, function() return Config.Triggerbot.Delay end, function(v) Config.Triggerbot.Delay = v end)
+
+-- Delete Tuşu ile Menü Aç / Kapa
+UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.Delete then
+        Config.MenuOpen = not Config.MenuOpen
+        MainFrame.Visible = Config.MenuOpen
+    end
+end)
+
+-- ==========================================
+-- 2. HEDEF, TEAMCHECK & WALLCHECK
+-- ==========================================
+local function isEnemy(player)
+    if player == LocalPlayer then return false end
+    if not Config.TeamCheck then return true end
+    if LocalPlayer.Team and player.Team then
+        return player.Team ~= LocalPlayer.Team
+    end
+    return true
+end
+
+local function getHumanoid(character)
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function isAlive(character)
+    local hum = getHumanoid(character)
+    return hum and hum.Health > 0
+end
+
+local function hasLineOfSight(targetPart, targetCharacter, checkEnabled)
+    if not checkEnabled then return true end
+    if not Camera or not targetPart then return false end
+
+    local origin = Camera.CFrame.Position
+    local direction = targetPart.Position - origin
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local filter = {}
+    if LocalPlayer.Character then
+        table.insert(filter, LocalPlayer.Character)
+    end
+    params.FilterDescendantsInstances = filter
+
+    local res = Workspace:Raycast(origin, direction, params)
+    if not res then return true end
+    if targetCharacter and res.Instance:IsDescendantOf(targetCharacter) then
+        return true
+    end
+    return false
+end
+
+local function getClosestTarget()
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    local bestPart = nil
+    local bestDist = Config.Aimbot.FOV
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if isEnemy(plr) then
+            local char = plr.Character
+            if isAlive(char) then
+                local part = char:FindFirstChild(Config.Aimbot.TargetPart) or char:FindFirstChild("HumanoidRootPart")
+                if part and hasLineOfSight(part, char, Config.Aimbot.WallCheck) then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                    if onScreen and screenPos.Z > 0 then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if dist <= bestDist then
+                            bestDist = dist
+                            bestPart = part
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPart
+end
+
+-- ==========================================
+-- 3. ESP & FOV DRAWING SİSTEMİ
+-- ==========================================
+local hasDrawing = typeof(Drawing) == "table" and typeof(Drawing.new) == "function"
+local espCache = {}
+
+local function hideEspEntry(entry)
+    entry.Box.Visible = false
+    entry.NameText.Visible = false
+    entry.HpBg.Visible = false
+    entry.HpFill.Visible = false
+end
+
+local function createEsp(player)
+    if not hasDrawing then return end
+    local box = Drawing.new("Square")
+    box.Thickness = 1.5
+    box.Filled = false
+    box.Color = Color3.fromRGB(240, 75, 65)
+    box.Visible = false
+
+    local nameText = Drawing.new("Text")
+    nameText.Size = 13
+    nameText.Center = true
+    nameText.Outline = true
+    nameText.Color = Color3.fromRGB(255, 255, 255)
+    nameText.Visible = false
+
+    local hpBg = Drawing.new("Line")
+    hpBg.Thickness = 3
+    hpBg.Color = Color3.fromRGB(20, 20, 20)
+    hpBg.Visible = false
+
+    local hpFill = Drawing.new("Line")
+    hpFill.Thickness = 2
+    hpFill.Color = Color3.fromRGB(60, 220, 110)
+    hpFill.Visible = false
+
+    espCache[player] = {
+        Box = box,
+        NameText = nameText,
+        HpBg = hpBg,
+        HpFill = hpFill
+    }
+end
+
+local function removeEsp(player)
+    local entry = espCache[player]
+    if entry then
+        for _, obj in pairs(entry) do
+            pcall(function() obj:Remove() end)
+        end
+        espCache[player] = nil
+    end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    if plr ~= LocalPlayer then createEsp(plr) end
+end
+Players.PlayerAdded:Connect(function(plr)
+    if plr ~= LocalPlayer then createEsp(plr) end
+end)
+Players.PlayerRemoving:Connect(removeEsp)
+
+local fovCircle = nil
+if hasDrawing then
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Thickness = 1.25
+    fovCircle.NumSides = 64
+    fovCircle.Filled = false
+    fovCircle.Color = Color3.fromRGB(115, 175, 255)
+    fovCircle.Visible = false
+end
+
+-- ==========================================
+-- 4. ANA DÖNGÜ (AIMBOT + ESP + TRIGGERBOT)
+-- ==========================================
+local lastShot = 0
+
+local function fireClick()
+    if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+        pcall(mouse1press)
+        task.wait(0.015)
+        pcall(mouse1release)
+    elseif typeof(mouse1click) == "function" then
+        pcall(mouse1click)
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    Camera = Workspace.CurrentCamera
+    if not Camera then return end
+
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    -- FOV Çemberi
+    if fovCircle then
+        fovCircle.Position = center
+        fovCircle.Radius = Config.Aimbot.FOV
+        fovCircle.Visible = Config.Aimbot.Enabled and Config.Aimbot.ShowFOV
+    end
+
+    -- ESP Render
+    if hasDrawing then
+        for player, entry in pairs(espCache) do
+            local char = player.Character
+            local hum = getHumanoid(char)
+            local valid = Config.ESP.Enabled and isEnemy(player) and hum and hum.Health > 0
+            local hrp = valid and char:FindFirstChild("HumanoidRootPart")
+            local head = valid and char:FindFirstChild("Head")
+
+            if valid and hrp and head then
+                local rootPos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+                local topPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.55, 0))
+                local botPos = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.0, 0))
+
+                if onScreen and rootPos.Z > 0 then
+                    local h = math.max(12, math.abs(topPos.Y - botPos.Y))
+                    local w = h * 0.55
+                    local x = rootPos.X - w / 2
+                    local y = topPos.Y
+
+                    if Config.ESP.Boxes then
+                        entry.Box.Size = Vector2.new(w, h)
+                        entry.Box.Position = Vector2.new(x, y)
+                        entry.Box.Visible = true
+                    else
+                        entry.Box.Visible = false
+                    end
+
+                    if Config.ESP.Names then
+                        local dist = math.floor((Camera.CFrame.Position - hrp.Position).Magnitude)
+                        entry.NameText.Text = string.format("%s [%dm]", player.Name, dist)
+                        entry.NameText.Position = Vector2.new(rootPos.X, y - 16)
+                        entry.NameText.Visible = true
+                    else
+                        entry.NameText.Visible = false
+                    end
+
+                    if Config.ESP.HealthBar then
+                        local ratio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+                        local barX = x - 6
+                        entry.HpBg.From = Vector2.new(barX, y)
+                        entry.HpBg.To = Vector2.new(barX, y + h)
+                        entry.HpBg.Visible = true
+
+                        entry.HpFill.From = Vector2.new(barX, y + h * (1 - ratio))
+                        entry.HpFill.To = Vector2.new(barX, y + h)
+                        entry.HpFill.Color = Color3.fromRGB(255 * (1 - ratio), 220 * ratio, 65)
+                        entry.HpFill.Visible = true
+                    else
+                        entry.HpBg.Visible = false
+                        entry.HpFill.Visible = false
+                    end
+                else
+                    hideEspEntry(entry)
+                end
+            else
+                hideEspEntry(entry)
+            end
+        end
+    end
+
+    -- Aimbot
+    local rmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    if Config.Aimbot.Enabled and (not Config.Aimbot.HoldRMB or rmbHeld) then
+        local targetPart = getClosestTarget()
+        if targetPart then
+            local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+            if onScreen and screenPos.Z > 0 then
+                local dx = (screenPos.X - center.X) * Config.Aimbot.Smoothness
+                local dy = (screenPos.Y - center.Y) * Config.Aimbot.Smoothness
+                if typeof(mousemoverel) == "function" then
+                    pcall(mousemoverel, dx, dy)
+                end
+            end
+        end
+    end
+
+    -- Triggerbot
+    if Config.Triggerbot.Enabled and (os.clock() - lastShot) >= Config.Triggerbot.Delay then
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ignore = {}
+        if LocalPlayer.Character then
+            table.insert(ignore, LocalPlayer.Character)
+        end
+        params.FilterDescendantsInstances = ignore
+
+        local ray = Camera:ViewportPointToRay(center.X, center.Y)
+        local hit = Workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+
+        if hit and hit.Instance then
+            local hitChar = hit.Instance:FindFirstAncestorOfClass("Model")
+            local hitPlr = hitChar and Players:GetPlayerFromCharacter(hitChar)
+            if hitPlr and isEnemy(hitPlr) and isAlive(hitChar) then
+                local allowed = true
+                if Config.Triggerbot.WallCheck then
+                    allowed = hasLineOfSight(hit.Instance, hitChar, true)
+                end
+                if allowed then
+                    lastShot = os.clock()
+                    task.spawn(fireClick)
+                end
+            end
+        end
+    end
+end)
