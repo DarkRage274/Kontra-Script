@@ -1,4 +1,4 @@
--- Kontra Hub v7.0 (RAGE + SILENT AIM + KLAVYE AYARLI MENÜ)
+-- Kontra Hub v7.0 (FULL - RAGE + SILENT AIM + KLAVYE AYARLI MENÜ)
 -- Menü Aç/Kapa: Enum.KeyCode.Delete
 
 local Players = game:GetService("Players")
@@ -23,7 +23,7 @@ getgenv().KontraHubV7RageConfig = getgenv().KontraHubV7RageConfig or {
 	MenuOpen = true,
 	TeamCheck = true,
 	Aimbot = {
-		Enabled = false, -- Hard-Lock Aimbot (isteğe bağlı açılır)
+		Enabled = false,
 		HoldRMB = false,
 		WallCheck = false,
 		AutoFire = false,
@@ -39,7 +39,7 @@ getgenv().KontraHubV7RageConfig = getgenv().KontraHubV7RageConfig or {
 		WallCheck = false,
 		Prediction = true,
 		PredictionFactor = 0.135,
-		HitChance = 1.0, -- 1.0 = 100%
+		HitChance = 1.0,
 		FOV = 1200,
 		ShowFOV = true
 	},
@@ -746,7 +746,7 @@ local function buildHubGui(targetParent)
 		end)
 	end
 
-	-- RageAim Sekmesi (Silent Aim + Hard-Lock Aimbot)
+	-- RageAim Sekmesi
 	local aimPage = pages["RageAim"]
 	addToggle(aimPage, "Silent Aim (Sadece Kafa)", function() return Config.SilentAim.Enabled end, function(v) Config.SilentAim.Enabled = v end)
 	addToggle(aimPage, "Silent WallCheck", function() return Config.SilentAim.WallCheck end, function(v) Config.SilentAim.WallCheck = v end)
@@ -1077,7 +1077,6 @@ RunService.RenderStepped:Connect(function()
 		end)
 	end
 
-	-- Rage ESP & Tracers
 	if hasDrawing then
 		for player, entry in pairs(espCache) do
 			local char = findCharacterForPlayer(player)
@@ -1145,7 +1144,6 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- İsteğe Bağlı Hard-Lock Aimbot
 	local rmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 	aimLockedThisFrame = false
 	Config.Aimbot.TargetPart = "Head"
