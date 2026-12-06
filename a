@@ -1,5 +1,5 @@
--- Universal Hub v2.2 (Aimbot + ESP + Triggerbot + WallCheck + TeamCheck + Sliders)
--- Toggle Menu Key: Enum.KeyCode.Delete
+-- Kontra Hub v5.0 (FULL RAGE EDITION)
+-- Menü Aç/Kapa: Enum.KeyCode.Delete
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,216 +9,448 @@ local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
-    LocalPlayer = Players.LocalPlayer
-    task.wait(0.1)
+	LocalPlayer = Players.LocalPlayer
+	task.wait(0.1)
 end
 
 local function getActiveCamera()
-    return Workspace.CurrentCamera
+	return Workspace.CurrentCamera
+end
+
+getgenv().KontraHubV5RageConfig = {
+	MenuOpen = true,
+	TeamCheck = true,
+	Aimbot = {
+		Enabled = true,
+		HoldRMB = false,
+		WallCheck = false,
+		AutoFire = true,
+		Smoothness = 1.0, -- Anında Hard-Lock
+		FOV = 1000, -- Tam Ekran Tarama
+		ShowFOV = false,
+		TargetPart = "Head"
+	},
+	ESP = {
+		Enabled = true,
+		TeamCheck = true,
+		Boxes = true,
+		Names = true,
+		HealthBar = true,
+		Tracers = true
+	},
+	Triggerbot = {
+		Enabled = true,
+		WallCheck = false,
+		Delay = 0.0
+	},
+	NoRecoil = {
+		Enabled = true,
+		Strength = 1.0,
+		PullDown = 4.5
+	},
+	RageMisc = {
+		Spinbot = false,
+		SpinSpeed = 45
+	}
+}
+
+local Config = getgenv().KontraHubV5RageConfig
+
+-- ==========================================
+-- KARAKTER & TAKIM TESPİTİ
+-- ==========================================
+local function findCharacterForPlayer(player)
+	if not player then return nil end
+	if player.Character and player.Character.Parent then
+		return player.Character
+	end
+
+	local searchRoots = {
+		Workspace:FindFirstChild("Characters"),
+		Workspace:FindFirstChild("Players"),
+		Workspace:FindFirstChild("Entities"),
+		Workspace:FindFirstChild("Map"),
+		Workspace
+	}
+
+	for _, root in ipairs(searchRoots) do
+		if root then
+			local direct = root:FindFirstChild(player.Name)
+			if direct and direct:IsA("Model") and direct:FindFirstChildOfClass("Humanoid") then
+				return direct
+			end
+			for _, obj in ipairs(root:GetChildren()) do
+				if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
+					local plrAttr = obj:GetAttribute("Player") or obj:GetAttribute("Owner")
+					if tostring(plrAttr) == player.Name then
+						return obj
+					end
+					local ownerVal = obj:FindFirstChild("Player") or obj:FindFirstChild("Owner")
+					if ownerVal and ownerVal:IsA("ObjectValue") and ownerVal.Value == player then
+						return obj
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function getPlayerTeamTag(player)
+	if not player then return nil end
+	if player.Team then return tostring(player.Team.Name) end
+	if player.TeamColor then
+		local tc = tostring(player.TeamColor)
+		if tc ~= "White" and tc ~= "Medium stone grey" then
+			return tc
+		end
+	end
+	local char = findCharacterForPlayer(player)
+	if char then
+		local attrTeam = char:GetAttribute("Team") or char:GetAttribute("TeamName")
+		if attrTeam and tostring(attrTeam) ~= "" then
+			return tostring(attrTeam)
+		end
+		local teamVal = char:FindFirstChild("Team") or char:FindFirstChild("TeamName")
+		if teamVal and teamVal:IsA("ValueBase") and tostring(teamVal.Value) ~= "" then
+			return tostring(teamVal.Value)
+		end
+	end
+	return nil
+end
+
+local function isSameTeam(player)
+	if player == LocalPlayer then return true end
+	local myTag = getPlayerTeamTag(LocalPlayer)
+	local theirTag = getPlayerTeamTag(player)
+	if myTag and theirTag then
+		return myTag == theirTag
+	end
+	return false
+end
+
+local function isEnemyForAim(player)
+	if player == LocalPlayer then return false end
+	if not Config.TeamCheck then return true end
+	return not isSameTeam(player)
+end
+
+local function isEnemyForEsp(player)
+	if player == LocalPlayer then return false end
+	if not Config.ESP.TeamCheck then return true end
+	return not isSameTeam(player)
 end
 
 -- ==========================================
--- AYARLAR
+-- RAGE ARAYÜZÜ (KIRMIZI / SİYAH TEMA)
 -- ==========================================
-getgenv().UniversalHubConfig = getgenv().UniversalHubConfig or {
-    MenuOpen = true,
-    TeamCheck = true,
-    Aimbot = {
-        Enabled = false,
-        HoldRMB = false,
-        WallCheck = true,
-        Smoothness = 0.22,
-        FOV = 135,
-        ShowFOV = true,
-        TargetPart = "Head"
-    },
-    ESP = {
-        Enabled = false,
-        Boxes = true,
-        Names = true,
-        HealthBar = true
-    },
-    Triggerbot = {
-        Enabled = false,
-        WallCheck = true,
-        Delay = 0.06
-    }
+local hubNames = {
+	KontraHubV41UI = true,
+	KontraHubV5RageUI = true,
+	KontraUniversalHubUI = true,
+	KontraCBHubUI = true,
+	UniversalHubUI = true,
+	KontraProHub = true
 }
 
-local Config = getgenv().UniversalHubConfig
-Config.MenuOpen = true
+local function destroyHubsInContainer(container)
+	if not container then return end
+	local ok, children = pcall(function() return container:GetChildren() end)
+	if ok and children then
+		for _, child in ipairs(children) do
+			if hubNames[child.Name] then
+				pcall(function() child:Destroy() end)
+			end
+		end
+	end
+end
+
+local function destroyAllExistingHubs()
+	if getgenv().KontraActiveGui then
+		pcall(function() getgenv().KontraActiveGui:Destroy() end)
+		getgenv().KontraActiveGui = nil
+	end
+	local okHui, hui = pcall(function() return gethui and gethui() end)
+	if okHui and hui then destroyHubsInContainer(hui) end
+	destroyHubsInContainer(CoreGui)
+	local pGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if pGui then destroyHubsInContainer(pGui) end
+end
 
 local function buildHubGui(targetParent)
-    local ScreenGui = Instance.new("ScreenGui")
-    ScreenGui.Name = "UniversalHubUI"
-    ScreenGui.ResetOnSpawn = false
-    ScreenGui.IgnoreGuiInset = true
-    ScreenGui.DisplayOrder = 999999
-    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	local ScreenGui = Instance.new("ScreenGui")
+	ScreenGui.Name = "KontraHubV5RageUI"
+	ScreenGui.ResetOnSpawn = false
+	ScreenGui.IgnoreGuiInset = true
+	ScreenGui.DisplayOrder = 999999
+	ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    local MainFrame = Instance.new("Frame")
-    MainFrame.Name = "MainFrame"
-    MainFrame.Size = UDim2.new(0, 340, 0, 380)
-    MainFrame.Position = UDim2.new(0.5, -170, 0.5, -190)
-    MainFrame.BackgroundColor3 = Color3.fromRGB(20, 21, 26)
-    MainFrame.BorderSizePixel = 0
-    MainFrame.Active = true
-    MainFrame.Draggable = true
-    MainFrame.Visible = true
-    MainFrame.ZIndex = 50
-    MainFrame.Parent = ScreenGui
+	local MainFrame = Instance.new("Frame")
+	MainFrame.Name = "MainFrame"
+	MainFrame.Size = UDim2.new(0, 470, 0, 420)
+	MainFrame.Position = UDim2.new(0.5, -235, 0.5, -210)
+	MainFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 14)
+	MainFrame.BorderSizePixel = 0
+	MainFrame.Active = true
+	MainFrame.Draggable = true
+	MainFrame.Visible = Config.MenuOpen
+	MainFrame.ZIndex = 10
+	MainFrame.Parent = ScreenGui
 
-    local mainCorner = Instance.new("UICorner")
-    mainCorner.CornerRadius = UDim.new(0, 10)
-    mainCorner.Parent = MainFrame
+	local mainCorner = Instance.new("UICorner")
+	mainCorner.CornerRadius = UDim.new(0, 12)
+	mainCorner.Parent = MainFrame
 
-    local mainStroke = Instance.new("UIStroke")
-    mainStroke.Color = Color3.fromRGB(45, 48, 58)
-    mainStroke.Thickness = 1
-    mainStroke.Parent = MainFrame
+	local mainStroke = Instance.new("UIStroke")
+	mainStroke.Color = Color3.fromRGB(220, 38, 38)
+	mainStroke.Thickness = 1.5
+	mainStroke.Parent = MainFrame
 
-    local TopBar = Instance.new("Frame")
-    TopBar.Size = UDim2.new(1, 0, 0, 42)
-    TopBar.BackgroundColor3 = Color3.fromRGB(26, 28, 34)
-    TopBar.BorderSizePixel = 0
-    TopBar.ZIndex = 51
-    TopBar.Parent = MainFrame
+	local Header = Instance.new("Frame")
+	Header.Size = UDim2.new(1, 0, 0, 44)
+	Header.BackgroundColor3 = Color3.fromRGB(22, 14, 18)
+	Header.BorderSizePixel = 0
+	Header.ZIndex = 12
+	Header.Parent = MainFrame
 
-    local topCorner = Instance.new("UICorner")
-    topCorner.CornerRadius = UDim.new(0, 10)
-    topCorner.Parent = TopBar
+	local headerCorner = Instance.new("UICorner")
+	headerCorner.CornerRadius = UDim.new(0, 12)
+	headerCorner.Parent = Header
 
-    local Title = Instance.new("TextLabel")
-    Title.Size = UDim2.new(0.65, 0, 1, 0)
-    Title.Position = UDim2.new(0, 14, 0, 0)
-    Title.BackgroundTransparency = 1
-    Title.Text = "UNIVERSAL HUB  v2.2"
-    Title.TextColor3 = Color3.fromRGB(242, 244, 248)
-    Title.Font = Enum.Font.GothamBold
-    Title.TextSize = 14
-    Title.TextXAlignment = Enum.TextXAlignment.Left
-    Title.ZIndex = 52
-    Title.Parent = TopBar
+	local headerLine = Instance.new("Frame")
+	headerLine.Size = UDim2.new(1, 0, 0, 2)
+	headerLine.Position = UDim2.new(0, 0, 1, -2)
+	headerLine.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+	headerLine.BorderSizePixel = 0
+	headerLine.ZIndex = 13
+	headerLine.Parent = Header
 
-    local Hint = Instance.new("TextLabel")
-    Hint.Size = UDim2.new(0.35, -14, 1, 0)
-    Hint.Position = UDim2.new(0.65, 0, 0, 0)
-    Hint.BackgroundTransparency = 1
-    Hint.Text = "[DEL] Gizle"
-    Hint.TextColor3 = Color3.fromRGB(145, 152, 168)
-    Hint.Font = Enum.Font.GothamMedium
-    Hint.TextSize = 12
-    Hint.TextXAlignment = Enum.TextXAlignment.Right
-    Hint.ZIndex = 52
-    Hint.Parent = TopBar
+	local Title = Instance.new("TextLabel")
+	Title.Size = UDim2.new(0.7, 0, 1, 0)
+	Title.Position = UDim2.new(0, 14, 0, 0)
+	Title.BackgroundTransparency = 1
+	Title.Text = "KONTRA HUB  v5.0 [RAGE]"
+	Title.TextColor3 = Color3.fromRGB(255, 85, 85)
+	Title.Font = Enum.Font.GothamBlack
+	Title.TextSize = 14
+	Title.TextXAlignment = Enum.TextXAlignment.Left
+	Title.ZIndex = 14
+	Title.Parent = Header
 
-    local TabBar = Instance.new("Frame")
-    TabBar.Size = UDim2.new(1, -20, 0, 32)
-    TabBar.Position = UDim2.new(0, 10, 0, 50)
-    TabBar.BackgroundColor3 = Color3.fromRGB(27, 29, 36)
-    TabBar.BorderSizePixel = 0
-    TabBar.ZIndex = 51
-    TabBar.Parent = MainFrame
+	local DelHint = Instance.new("TextLabel")
+	DelHint.Size = UDim2.new(0.3, -14, 1, 0)
+	DelHint.Position = UDim2.new(0.7, 0, 0, 0)
+	DelHint.BackgroundTransparency = 1
+	DelHint.Text = "[DEL] Gizle"
+	DelHint.TextColor3 = Color3.fromRGB(180, 140, 145)
+	DelHint.Font = Enum.Font.GothamMedium
+	DelHint.TextSize = 11
+	DelHint.TextXAlignment = Enum.TextXAlignment.Right
+	DelHint.ZIndex = 14
+	DelHint.Parent = Header
 
-    local tabBarCorner = Instance.new("UICorner")
-    tabBarCorner.CornerRadius = UDim.new(0, 7)
-    tabBarCorner.Parent = TabBar
+	local Sidebar = Instance.new("Frame")
+	Sidebar.Size = UDim2.new(0, 118, 1, -56)
+	Sidebar.Position = UDim2.new(0, 10, 0, 50)
+	Sidebar.BackgroundColor3 = Color3.fromRGB(18, 14, 20)
+	Sidebar.BorderSizePixel = 0
+	Sidebar.ZIndex = 12
+	Sidebar.Parent = MainFrame
 
-    local TabLayout = Instance.new("UIListLayout")
-    TabLayout.FillDirection = Enum.FillDirection.Horizontal
-    TabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-    TabLayout.Padding = UDim.new(0, 6)
-    TabLayout.Parent = TabBar
+	local sideCorner = Instance.new("UICorner")
+	sideCorner.CornerRadius = UDim.new(0, 9)
+	sideCorner.Parent = Sidebar
 
-    local PagesContainer = Instance.new("Frame")
-    PagesContainer.Size = UDim2.new(1, -20, 1, -94)
-    PagesContainer.Position = UDim2.new(0, 10, 0, 88)
-    PagesContainer.BackgroundTransparency = 1
-    PagesContainer.ZIndex = 51
-    PagesContainer.Parent = MainFrame
+	local sideLayout = Instance.new("UIListLayout")
+	sideLayout.Padding = UDim.new(0, 6)
+	sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	sideLayout.Parent = Sidebar
 
-    local pages = {}
-    local tabButtons = {}
+	local sidePad = Instance.new("UIPadding")
+	sidePad.PaddingTop = UDim.new(0, 8)
+	sidePad.PaddingLeft = UDim.new(0, 8)
+	sidePad.PaddingRight = UDim.new(0, 8)
+	sidePad.Parent = Sidebar
 
-    local function createPage(name)
-        local page = Instance.new("ScrollingFrame")
-        page.Name = name .. "Page"
-        page.Size = UDim2.new(1, 0, 1, 0)
-        page.BackgroundTransparency = 1
-        page.ScrollBarThickness = 3
-        page.CanvasSize = UDim2.new(0, 0, 0, 0)
-        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        page.Visible = false
-        page.ZIndex = 52
-        page.Parent = PagesContainer
+	local ContentArea = Instance.new("Frame")
+	ContentArea.Size = UDim2.new(0, 324, 1, -56)
+	ContentArea.Position = UDim2.new(0, 136, 0, 50)
+	ContentArea.BackgroundColor3 = Color3.fromRGB(18, 14, 20)
+	ContentArea.BorderSizePixel = 0
+	ContentArea.ZIndex = 12
+	ContentArea.Parent = MainFrame
 
-        local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, 8)
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = page
+	local contentCorner = Instance.new("UICorner")
+	contentCorner.CornerRadius = UDim.new(0, 9)
+	contentCorner.Parent = ContentArea
 
-        local pad = Instance.new("UIPadding")
-        pad.PaddingRight = UDim.new(0, 4)
-        pad.Parent = page
+	local pages = {}
+	local navButtons = {}
 
-        pages[name] = page
-        return page
-    end
+	local function createPage(name)
+		local page = Instance.new("ScrollingFrame")
+		page.Name = name .. "Page"
+		page.Size = UDim2.new(1, -12, 1, -12)
+		page.Position = UDim2.new(0, 6, 0, 6)
+		page.BackgroundTransparency = 1
+		page.BorderSizePixel = 0
+		page.ScrollBarThickness = 4
+		page.ScrollBarImageColor3 = Color3.fromRGB(239, 68, 68)
+		page.CanvasSize = UDim2.new(0, 0, 0, 480)
+		page.Visible = false
+		page.ZIndex = 14
+		page.Parent = ContentArea
 
-    local function selectTab(name)
-        for pName, page in pairs(pages) do
-            page.Visible = (pName == name)
-        end
-        for tName, btn in pairs(tabButtons) do
-            local active = (tName == name)
-            btn.BackgroundColor3 = active and Color3.fromRGB(58, 120, 220) or Color3.fromRGB(34, 37, 46)
-            btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(175, 182, 196)
-        end
-    end
+		pages[name] = { Frame = page, NextY = 4 }
+		return pages[name]
+	end
 
-    local function createTabButton(name, order)
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(0.31, 0, 0, 26)
-        btn.Position = UDim2.new(0, 0, 0, 3)
-        btn.LayoutOrder = order
-        btn.Font = Enum.Font.GothamSemibold
-        btn.TextSize = 12
-        btn.BorderSizePixel = 0
-        btn.ZIndex = 53
-        btn.Parent = TabBar
+	local function selectTab(name)
+		for pName, pData in pairs(pages) do
+			pData.Frame.Visible = (pName == name)
+		end
+		for tName, btn in pairs(navButtons) do
+			local active = (tName == name)
+			btn.BackgroundColor3 = active and Color3.fromRGB(220, 38, 38) or Color3.fromRGB(32, 24, 30)
+			btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 190, 195)
+		end
+	end
 
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 6)
-        c.Parent = btn
+	local function addNavTab(name, order)
+		local btn = Instance.new("TextButton")
+		btn.Name = name .. "Nav"
+		btn.Size = UDim2.new(1, 0, 0, 34)
+		btn.LayoutOrder = order
+		btn.Text = name
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 12
+		btn.BorderSizePixel = 0
+		btn.ZIndex = 15
+		btn.Parent = Sidebar
 
-        btn.MouseButton1Click:Connect(function()
-            selectTab(name)
-        end)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 7)
+		c.Parent = btn
 
-        tabButtons[name] = btn
-        createPage(name)
-    end
+		btn.MouseButton1Click:Connect(function() selectTab(name) end)
+		navButtons[name] = btn
+		createPage(name)
+	end
 
-    createTabButton("Aimbot", 1)
-    createTabButton("ESP", 2)
-    createTabButton("Misc", 3)
-    selectTab("Aimbot")
+	addNavTab("RageAim", 1)
+	addNavTab("RageESP", 2)
+	addNavTab("RageMisc", 3)
+	selectTab("RageAim")
 
-    local function addToggle(page, text, order, getState, setState)
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, 0, 0, 34)
-        btn.LayoutOrder = order
-        btn.Font = Enum.Font.GothamSemibold
-        btn.TextSize = 13
-        btn.TextColor3 = Color3.fromRGB(245, 247, 250)
-        btn.BorderSizePixel = 0
-        btn.ZIndex = 53
-        btn.Parent = page
+	local function ensureCanvas(pageData)
+		pageData.Frame.CanvasSize = UDim2.new(0, 0, 0, pageData.NextY + 12)
+	end
 
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 7)
-        c.Parent = btn
+	local function addToggle(pageData, text, getState, setState)
+		local yPos = pageData.NextY
+		pageData.NextY = yPos + 46
+		ensureCanvas(pageData)
 
-        local function refresh()
-            local active = getState()
-            btn.Text
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, -8, 0, 38)
+		card.Position = UDim2.new(0, 2, 0, yPos)
+		card.BackgroundColor3 = Color3.fromRGB(30, 22, 28)
+		card.BorderSizePixel = 0
+		card.ZIndex = 16
+		card.Parent = pageData.Frame
+
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 7)
+		c.Parent = card
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.68, -8, 1, 0)
+		lbl.Position = UDim2.new(0, 10, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = text
+		lbl.TextColor3 = Color3.fromRGB(245, 238, 240)
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.ZIndex = 17
+		lbl.Parent = card
+
+		local pill = Instance.new("TextButton")
+		pill.Size = UDim2.new(0, 64, 0, 24)
+		pill.Position = UDim2.new(1, -72, 0.5, -12)
+		pill.Font = Enum.Font.GothamBold
+		pill.TextSize = 11
+		pill.TextColor3 = Color3.fromRGB(255, 255, 255)
+		pill.BorderSizePixel = 0
+		pill.ZIndex = 18
+		pill.Parent = card
+
+		local pc = Instance.new("UICorner")
+		pc.CornerRadius = UDim.new(0, 6)
+		pc.Parent = pill
+
+		local function refresh()
+			local ok, on = pcall(getState)
+			on = ok and on or false
+			pill.Text = on and "AÇIK" or "KAPALI"
+			pill.BackgroundColor3 = on and Color3.fromRGB(220, 38, 38) or Color3.fromRGB(68, 54, 60)
+		end
+
+		refresh()
+		local function flip()
+			pcall(function()
+				local ok, cur = pcall(getState)
+				setState(not (ok and cur))
+			end)
+			refresh()
+		end
+		pill.MouseButton1Click:Connect(flip)
+		card.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				flip()
+			end
+		end)
+	end
+
+	local function addSlider(pageData, labelText, minVal, maxVal, decimals, getVal, setVal)
+		local yPos = pageData.NextY
+		pageData.NextY = yPos + 58
+		ensureCanvas(pageData)
+
+		local holder = Instance.new("Frame")
+		holder.Size = UDim2.new(1, -8, 0, 50)
+		holder.Position = UDim2.new(0, 2, 0, yPos)
+		holder.BackgroundColor3 = Color3.fromRGB(30, 22, 28)
+		holder.BorderSizePixel = 0
+		holder.ZIndex = 16
+		holder.Parent = pageData.Frame
+
+		local hc = Instance.new("UICorner")
+		hc.CornerRadius = UDim.new(0, 7)
+		hc.Parent = holder
+
+		local topLbl = Instance.new("TextLabel")
+		topLbl.Size = UDim2.new(1, -20, 0, 18)
+		topLbl.Position = UDim2.new(0, 10, 0, 5)
+		topLbl.BackgroundTransparency = 1
+		topLbl.Font = Enum.Font.GothamSemibold
+		topLbl.TextSize = 11
+		topLbl.TextColor3 = Color3.fromRGB(240, 225, 228)
+		topLbl.TextXAlignment = Enum.TextXAlignment.Left
+		topLbl.ZIndex = 17
+		topLbl.Parent = holder
+
+		local barBg = Instance.new("Frame")
+		barBg.Size = UDim2.new(1, -20, 0, 8)
+		barBg.Position = UDim2.new(0, 10, 0, 30)
+		barBg.BackgroundColor3 = Color3.fromRGB(62, 48, 54)
+		barBg.BorderSizePixel = 0
+		barBg.ZIndex = 17
+		barBg.Parent = holder
+
+		local bgc = Instance.new("UICorner")
+		bgc.CornerRadius = UDim.new(1, 0)
+		bgc.Parent = barBg
+
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.new(
