@@ -1,0 +1,298 @@
+-- Universal Hub v2.1 (Aimbot + ESP + Triggerbot + WallCheck + TeamCheck + Sliders)
+-- Toggle Menu Key: Enum.KeyCode.Delete
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local function getActiveCamera()
+    return Workspace.CurrentCamera
+end
+
+-- ==========================================
+-- AYARLAR (UNIVERSAL)
+-- ==========================================
+getgenv().UniversalHubConfig = getgenv().UniversalHubConfig or {
+    MenuOpen = true,
+    TeamCheck = true,
+    Aimbot = {
+        Enabled = false,
+        HoldRMB = false,        -- true yapılırsa sadece sağ tık basılıyken nişan alır
+        WallCheck = true,
+        Smoothness = 0.22,      -- 0.05 (çok hızlı) - 1.00 (çok yumuşak)
+        FOV = 135,              -- Piksel
+        ShowFOV = true,
+        TargetPart = "Head"     -- "Head" veya "HumanoidRootPart"
+    },
+    ESP = {
+        Enabled = false,
+        Boxes = true,
+        Names = true,
+        HealthBar = true
+    },
+    Triggerbot = {
+        Enabled = false,
+        WallCheck = true,
+        Delay = 0.06            -- Saniye
+    }
+}
+
+local Config = getgenv().UniversalHubConfig
+Config.MenuOpen = true
+
+local function getGuiParent()
+    local candidates = {
+        function() return gethui and gethui() end,
+        function() return CoreGui end,
+        function() return LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5) end
+    }
+
+    for _, getter in ipairs(candidates) do
+        local ok, target = pcall(getter)
+        if ok and typeof(target) == "Instance" then
+            local testFrame = Instance.new("Frame")
+            testFrame.Visible = false
+            local parentOk = pcall(function()
+                testFrame.Parent = target
+            end)
+            testFrame:Destroy()
+            if parentOk then
+                return target
+            end
+        end
+    end
+
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local parentGui = getGuiParent()
+for _, child in ipairs(parentGui:GetChildren()) do
+    if child.Name == "UniversalHubUI" or child.Name == "KontraProHub" then
+        pcall(function() child:Destroy() end)
+    end
+end
+
+-- ==========================================
+-- 1. MODERN SADE UI (SEKMELİ + SLIDER + DELETE)
+-- ==========================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "UniversalHubUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 999999
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = parentGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 340, 0, 380)
+MainFrame.Position = UDim2.new(0.5, -170, 0.5, -190)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 21, 26)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Visible = true
+MainFrame.ZIndex = 10
+MainFrame.Parent = ScreenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 10)
+mainCorner.Parent = MainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(45, 48, 58)
+mainStroke.Thickness = 1
+mainStroke.Parent = MainFrame
+
+-- Üst Bar
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.BackgroundColor3 = Color3.fromRGB(26, 28, 34)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 10)
+topCorner.Parent = TopBar
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(0.65, 0, 1, 0)
+Title.Position = UDim2.new(0, 14, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "UNIVERSAL HUB  v2.1"
+Title.TextColor3 = Color3.fromRGB(242, 244, 248)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TopBar
+
+local Hint = Instance.new("TextLabel")
+Hint.Size = UDim2.new(0.35, -14, 1, 0)
+Hint.Position = UDim2.new(0.65, 0, 0, 0)
+Hint.BackgroundTransparency = 1
+Hint.Text = "[DEL] Gizle"
+Hint.TextColor3 = Color3.fromRGB(145, 152, 168)
+Hint.Font = Enum.Font.GothamMedium
+Hint.TextSize = 12
+Hint.TextXAlignment = Enum.TextXAlignment.Right
+Hint.Parent = TopBar
+
+-- Sekme Barı
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, -20, 0, 32)
+TabBar.Position = UDim2.new(0, 10, 0, 50)
+TabBar.BackgroundColor3 = Color3.fromRGB(27, 29, 36)
+TabBar.BorderSizePixel = 0
+TabBar.Parent = MainFrame
+
+local tabBarCorner = Instance.new("UICorner")
+tabBarCorner.CornerRadius = UDim.new(0, 7)
+tabBarCorner.Parent = TabBar
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+TabLayout.Padding = UDim.new(0, 6)
+TabLayout.Parent = TabBar
+
+-- İçerik Alanı
+local PagesContainer = Instance.new("Frame")
+PagesContainer.Size = UDim2.new(1, -20, 1, -94)
+PagesContainer.Position = UDim2.new(0, 10, 0, 88)
+PagesContainer.BackgroundTransparency = 1
+PagesContainer.Parent = MainFrame
+
+local pages = {}
+local tabButtons = {}
+
+local function createPage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = PagesContainer
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+
+    local pad = Instance.new("UIPadding")
+    pad.PaddingRight = UDim.new(0, 4)
+    pad.Parent = page
+
+    pages[name] = page
+    return page
+end
+
+local function selectTab(name)
+    for pName, page in pairs(pages) do
+        page.Visible = (pName == name)
+    end
+    for tName, btn in pairs(tabButtons) do
+        local active = (tName == name)
+        btn.BackgroundColor3 = active and Color3.fromRGB(58, 120, 220) or Color3.fromRGB(34, 37, 46)
+        btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(175, 182, 196)
+    end
+end
+
+local function createTabButton(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.31, 0, 0, 26)
+    btn.Position = UDim2.new(0, 0, 0, 3)
+    btn.LayoutOrder = order
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 12
+    btn.BorderSizePixel = 0
+    btn.Parent = TabBar
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(function()
+        selectTab(name)
+    end)
+
+    tabButtons[name] = btn
+    createPage(name)
+end
+
+createTabButton("Aimbot", 1)
+createTabButton("ESP", 2)
+createTabButton("Misc", 3)
+selectTab("Aimbot")
+
+-- UI Yardımcıları
+local function addToggle(page, text, order, getState, setState)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.LayoutOrder = order
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 13
+    btn.TextColor3 = Color3.fromRGB(245, 247, 250)
+    btn.BorderSizePixel = 0
+    btn.Parent = page
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 7)
+    c.Parent = btn
+
+    local function refresh()
+        local active = getState()
+        btn.Text = text .. "   [" .. (active and "AÇIK" or "KAPALI") .. "]"
+        btn.BackgroundColor3 = active and Color3.fromRGB(36, 130, 86) or Color3.fromRGB(32, 35, 44)
+    end
+
+    refresh()
+    btn.MouseButton1Click:Connect(function()
+        setState(not getState())
+        refresh()
+    end)
+    return refresh
+end
+
+local function addSlider(page, labelText, minVal, maxVal, decimals, order, getVal, setVal)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, 0, 0, 48)
+    holder.LayoutOrder = order
+    holder.BackgroundColor3 = Color3.fromRGB(30, 33, 41)
+    holder.BorderSizePixel = 0
+    holder.Parent = page
+
+    local hc = Instance.new("UICorner")
+    hc.CornerRadius = UDim.new(0, 7)
+    hc.Parent = holder
+
+    local topLbl = Instance.new("TextLabel")
+    topLbl.Size = UDim2.new(1, -16, 0, 20)
+    topLbl.Position = UDim2.new(0, 8, 0, 3)
+    topLbl.BackgroundTransparency = 1
+    topLbl.Font = Enum.Font.GothamMedium
+    topLbl.TextSize = 12
+    topLbl.TextColor3 = Color3.fromRGB(215, 220, 230)
+    topLbl.TextXAlignment = Enum.TextXAlignment.Left
+    topLbl.Parent = holder
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, -16, 0, 8)
+    barBg.Position = UDim2.new(0, 8, 0, 29)
+    barBg.BackgroundColor3 = Color3.fromRGB(50, 54, 66)
+    barBg.BorderSizePixel = 0
+    barBg.Parent = holder
+
+    local bgCorner = Instance.new("UICorner")
+    bgCorner.CornerRadius = UDim.new(1, 0)
+    bgCorner.Parent = barBg
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(75, 140, 2
